@@ -1,0 +1,92 @@
+name: ANCHOR Gated Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: "Target deployment environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+
+concurrency:
+  group: anchor-deploy-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  pre-deploy-verification:
+    name: Re-Verify Build & Suite Before Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out target commit
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Re-run lint, typecheck, tests & audit
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+          npm audit --omit=dev --audit-level=high
+
+      - name: Re-verify production build
+        run: npm run build
+
+  deploy-to-environment:
+    name: Deploy to ${{ inputs.target_environment }}
+    needs: [pre-deploy-verification]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target_environment }}
+
+    steps:
+      - name: Check out approved release commit
+        uses: actions/checkout@v4
+
+      - name: Verify deployment secrets and manual approval flag
+        shell: bash
+        env:
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ "$DEPLOY_ENABLED" != "true" ]; then
+            echo "Deployment blocked safely: set repository/environment variable DEPLOY_ENABLED=true and configure GitHub Environment reviewers before releasing."
+            exit 0
+          fi
+
+          for var_name in NEXT_PUBLIC_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY CRON_SECRET VERCEL_DEPLOY_HOOK_URL; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "ERROR: Required secret $var_name is missing for ${{ inputs.target_environment }}."
+              exit 1
+            fi
+          done
+
+      - name: Trigger verified deployment hook
+        if: vars.DEPLOY_ENABLED == 'true'
+        shell: bash
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
+          echo "Deployment webhook triggered cleanly after verification."

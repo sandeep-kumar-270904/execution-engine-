@@ -1,0 +1,104 @@
+name: ANCHOR CI Gate
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: anchor-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  security-and-hygiene:
+    name: Security, Secrets & Migration Hygiene
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Reject tracked environment or secret files
+        shell: bash
+        run: |
+          if git ls-files | grep -E '^\.env(\.|$)' | grep -vE '^\.env\.example$'; then
+            echo "ERROR: Environment file with potential secrets is tracked in Git."
+            exit 1
+          fi
+
+      - name: Scan tracked files for accidental hardcoded provider secrets
+        shell: bash
+        run: |
+          if git grep -nE 'AIza[0-9A-Za-z_-]{20,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|ghp_[0-9A-Za-z]{20,}|sbp_[0-9a-f]{20,}|sk_live_[0-9A-Za-z]{16,}' -- ':!.github/workflows/*'; then
+            echo "ERROR: Potential plaintext credential pattern detected in tracked files."
+            exit 1
+          fi
+
+      - name: Verify SQL migrations exist and enforce Row Level Security
+        shell: bash
+        run: |
+          ls -1 supabase/migrations/*.sql >/dev/null
+          for f in supabase/migrations/*.sql; do
+            if ! grep -qi "ROW LEVEL SECURITY" "$f"; then
+              echo "ERROR: Migration $f does not enforce Row Level Security."
+              exit 1
+            fi
+          done
+
+  code-quality-and-tests:
+    name: Lint, Typecheck, Tests & Vulnerability Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: ESLint static check
+        run: npm run lint
+
+      - name: TypeScript strict typecheck
+        run: npm run typecheck
+
+      - name: Run full Vitest automated test suite
+        run: npm test
+
+      - name: Production dependency vulnerability audit (high/critical gate)
+        run: npm audit --omit=dev --audit-level=high
+
+  production-build-gate:
+    name: Production Build Verification
+    needs: [security-and-hygiene, code-quality-and-tests]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify Next.js production build
+        run: npm run build

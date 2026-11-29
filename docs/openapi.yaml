@@ -1,0 +1,110 @@
+openapi: "3.1.0"
+info:
+  title: "ANCHOR — Hybrid Personal Life OS Backend API"
+  version: "1.1.0"
+  description: >
+    Complete OpenAPI specification mirror for ANCHOR Modular Monolith Backend:
+    Auth, Profile & Data Export, Core Execution Modules, Planning Engine,
+    Gemini Intelligence & Tool Registry, Google Workspace OAuth & Connectors,
+    Durable Workflow/Outbox Engine, Multi-Channel Notifications & Security Audit.
+    Live interactive JSON spec is served at GET /api/docs.
+servers:
+  - url: /api
+paths:
+  /health:
+    get: { summary: "Service health, repository mode, and provider readiness" }
+  /docs:
+    get: { summary: "Live OpenAPI 3.1 JSON specification" }
+  /auth/register:
+    post: { summary: "Register user and bootstrap default Life Areas & Rules" }
+  /auth/login:
+    post: { summary: "Authenticate session" }
+  /auth/logout:
+    post: { summary: "Clear session cookie" }
+  /auth/session:
+    get: { summary: "Inspect current authenticated session" }
+    post: { summary: "Request password reset / recovery email" }
+    delete: { summary: "Clear active session cookie (logout)" }
+  /auth/recover-password:
+    post: { summary: "Request password recovery email" }
+  /profile:
+    get: { summary: "Read user profile & preferences" }
+    patch: { summary: "Update profile, timezone, quiet hours, adaptive mode" }
+    delete: { summary: "Delete account and purge user-owned records" }
+  /export:
+    get: { summary: "Export complete user-owned workspace JSON" }
+  /tasks:
+    get: { summary: "List/search/filter tasks" }
+    post: { summary: "Create task (cycle-validated) + schedule reminders + emit outbox event" }
+  /tasks/{id}:
+    get: { summary: "Get task" }
+    patch: { summary: "Update task (cycle-validated)" }
+    delete: { summary: "Delete task + cancel reminders" }
+  /tasks/{id}/lifecycle:
+    post: { summary: "Complete (with recurring spawn), postpone, split, duplicate" }
+  /tasks/bulk:
+    post: { summary: "Bulk task actions" }
+  /projects:
+    get: { summary: "List projects" }
+    post: { summary: "Create project" }
+  /ai/organize:
+    post: { summary: "Organize raw brain dump (Gemini server-side + fallback)" }
+  /ai/breakdown:
+    post: { summary: "Generate First-Move & subtask breakdown" }
+  /ai/assist:
+    post: { summary: "Context-grounded assistant Q&A" }
+  /ai/research:
+    post: { summary: "Grounded research synthesis via Gemini Google Search tool" }
+  /ai/url-extract:
+    post: { summary: "SSRF-guarded URL extraction into draft items" }
+  /ai/multimodal:
+    post: { summary: "MIME/size-validated image/PDF/audio extraction" }
+  /ai/tools/execute:
+    get: { summary: "List allowlisted AI tool schemas" }
+    post: { summary: "Execute allowlisted tool with server ownerId and confirmation gate" }
+  /ai/usage:
+    get: { summary: "Inspect per-user Gemini usage metering" }
+  /ai/conversations:
+    get: { summary: "List AI conversations" }
+    post: { summary: "Create AI conversation" }
+  /integrations/google/connect:
+    get: { summary: "Initiate Google OAuth 2.0 PKCE URL" }
+    post: { summary: "Initiate Google OAuth 2.0 PKCE URL with incremental capabilities" }
+  /integrations/google/callback:
+    get: { summary: "Verify CSRF state, exchange PKCE code, and AES-GCM encrypt refresh token" }
+  /integrations/google/status:
+    get: { summary: "Inspect Google connection status & granted scopes" }
+  /integrations/google/disconnect:
+    post: { summary: "Revoke and remove Google OAuth tokens" }
+  /integrations/google/scopes:
+    get: { summary: "Inspect least-privilege Google OAuth scope matrix" }
+  /integrations/google/calendar:
+    get: { summary: "List Google Calendar events" }
+    post: { summary: "Create confirmed Google Calendar event" }
+  /integrations/google/gmail:
+    get: { summary: "Search Gmail & extract task drafts" }
+    post: { summary: "Save Gmail draft or send confirmed email" }
+  /integrations/google/drive:
+    get: { summary: "Search Google Drive files" }
+  /integrations/google/docs:
+    post: { summary: "Export ANCHOR snapshot to Google Doc" }
+  /integrations/google/sheets:
+    post: { summary: "Append rows to Google Sheets" }
+  /integrations/google/tasks:
+    get: { summary: "List Google Tasks" }
+    post: { summary: "Push ANCHOR task to Google Tasks" }
+  /workflows/tick:
+    post: { summary: "Process transactional outbox + leased durable notification jobs" }
+  /workflows/runs:
+    get: { summary: "List workflow runs & notification jobs" }
+    post: { summary: "Retry dead-letter job" }
+  /workflows/diagnostics:
+    get: { summary: "Aggregated non-PII queue, retry, dead-letter, and outbox diagnostics" }
+  /notifications:
+    get: { summary: "List notifications & custom reminders" }
+    post: { summary: "Create custom reminder" }
+  /webhooks/whatsapp:
+    get: { summary: "Meta WhatsApp webhook verification" }
+    post: { summary: "Signed Meta WhatsApp webhook handler" }
+  /security/audit:
+    get: { summary: "List metadata-only security audit events" }
