@@ -30,7 +30,7 @@ jobs:
 
     steps:
       - name: Check out target commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -59,7 +59,7 @@ jobs:
 
     steps:
       - name: Check out approved release commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Verify deployment secrets and manual approval flag
         shell: bash
