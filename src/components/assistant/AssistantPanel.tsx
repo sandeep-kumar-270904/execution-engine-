@@ -45,12 +45,20 @@ interface UrlExtractResponse {
 interface ToolPreviewResponse {
   toolName: string;
   safetyTier: string;
+  riskTier?: string;
   result: {
     status?: string;
     proposedAction?: string;
     preview?: Record<string, unknown>;
     task?: { id: string; title: string };
   };
+}
+
+interface AllowlistedToolMeta {
+  name: string;
+  description: string;
+  safetyTier: string;
+  riskTier: string;
 }
 
 export function AssistantPanel() {
@@ -78,6 +86,15 @@ export function AssistantPanel() {
   // Allowlisted tool preview / confirmation gate
   const [toolTaskTitle, setToolTaskTitle] = useState("");
   const [toolPreview, setToolPreview] = useState<ToolPreviewResponse | null>(null);
+  const [allowlistedTools, setAllowlistedTools] = useState<AllowlistedToolMeta[]>([]);
+
+  React.useEffect(() => {
+    if (!assistantOpen || tab !== "tools" || allowlistedTools.length > 0) return;
+    apiClient
+      .get<{ tools: AllowlistedToolMeta[] }>("/api/ai/tools/execute")
+      .then((res) => setAllowlistedTools(res.tools ?? []))
+      .catch(() => {});
+  }, [assistantOpen, tab, allowlistedTools.length]);
 
   if (!assistantOpen) return null;
 
@@ -380,6 +397,19 @@ export function AssistantPanel() {
               <p className="text-xs text-[#5F6F84]">
                 Every state-changing tool runs through an explicit two-step preview and confirmation gate.
               </p>
+              {allowlistedTools.length > 0 && (
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F5F7FA] p-2.5 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[#18283F]">Allowlisted Server Tools</p>
+                  {allowlistedTools.map((tool) => (
+                    <div key={tool.name} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono text-[#18283F] truncate">{tool.name}</span>
+                      <Badge tone={tool.riskTier === "tier_0_read" ? "neutral" : "accent"}>
+                        {tool.riskTier}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="space-y-2">
                 <label htmlFor="tool-task-title" className="block text-xs font-medium text-[#5F6F84]">
                   Tool: <span className="font-mono text-[#18283F]">create_task_draft</span>
@@ -404,7 +434,10 @@ export function AssistantPanel() {
 
               {toolPreview?.result.status === "confirmation_required" && (
                 <div className="rounded-xl border border-[#CBD9FC] bg-[#EAF0FF] p-3.5 space-y-2.5">
-                  <p className="text-xs font-semibold text-[#18283F]">Confirm Tool Action</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#18283F]">Confirm Tool Action</p>
+                    {toolPreview.riskTier && <Badge tone="accent">{toolPreview.riskTier}</Badge>}
+                  </div>
                   <pre className="rounded-lg bg-white p-2 text-xs font-mono text-[#18283F] overflow-x-auto">
                     {JSON.stringify(toolPreview.result.preview, null, 2)}
                   </pre>

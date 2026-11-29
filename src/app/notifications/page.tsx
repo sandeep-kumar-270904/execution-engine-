@@ -1,12 +1,34 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bell, Check, Clock, Mail, MessageSquare, Play, Plus, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
+import { ArrowRight, Bell, Check, Clock, Mail, MessageSquare, Play, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { NotificationChannelId } from "@/domain/models";
 import { Badge, Button, Card, SectionHeader } from "@/components/ui/Primitives";
 import { useAnchor } from "@/services/state/AnchorProvider";
+
+interface WorkflowDiagnosticsSnapshot {
+  scope: string;
+  scheduled: number;
+  retrying: number;
+  dead_letter: number;
+  delivered: number;
+  provider_accepted: number;
+  cancelled: number;
+  not_configured_skipped: number;
+  outboxPending: number;
+  outboxFailed: number;
+  timestamp: string;
+}
+
+interface DeadLetterJobRow {
+  id: string;
+  title: string;
+  channel: string;
+  status: string;
+  lastError?: string;
+}
 
 const CHANNEL_ICON: Record<NotificationChannelId, React.ElementType> = {
   in_app: Bell,
@@ -17,13 +39,50 @@ const CHANNEL_ICON: Record<NotificationChannelId, React.ElementType> = {
 };
 
 export default function NotificationsPage() {
-  const { state, actions, providerReadiness, refreshFromBackend, showToast } = useAnchor();
+  const { state, actions, authSession, providerReadiness, refreshFromBackend, showToast } = useAnchor();
   const [showAddRem, setShowAddRem] = useState(false);
   const [remTitle, setRemTitle] = useState("");
   const [remDate, setRemDate] = useState(state.todayDate);
   const [remTime, setRemTime] = useState("18:00");
   const [remChannel, setRemChannel] = useState<NotificationChannelId>("in_app");
   const [runningTick, setRunningTick] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<WorkflowDiagnosticsSnapshot | null>(null);
+  const [deadLetterJobs, setDeadLetterJobs] = useState<DeadLetterJobRow[]>([]);
+
+  const loadDiagnostics = useCallback(async () => {
+    if (!authSession) return;
+    try {
+      const [diag, runs] = await Promise.all([
+        apiClient.get<WorkflowDiagnosticsSnapshot>("/api/workflows/diagnostics"),
+        apiClient.get<{ jobs: DeadLetterJobRow[] }>("/api/workflows/runs").catch(() => ({ jobs: [] })),
+      ]);
+      setDiagnostics(diag);
+      setDeadLetterJobs((runs.jobs ?? []).filter((j) => j.status === "dead_letter"));
+    } catch {
+      // Leave diagnostics unloaded if unauthorized or offline
+    }
+  }, [authSession]);
+
+  useEffect(() => {
+    if (!authSession) return;
+    let active = true;
+    Promise.all([
+      apiClient.get<WorkflowDiagnosticsSnapshot>("/api/workflows/diagnostics"),
+      apiClient.get<{ jobs: DeadLetterJobRow[] }>("/api/workflows/runs").catch(() => ({ jobs: [] })),
+    ])
+      .then(([diag, runs]) => {
+        if (!active) return;
+        setDiagnostics(diag);
+        setDeadLetterJobs((runs.jobs ?? []).filter((j) => j.status === "dead_letter"));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authSession]);
+
+  const activeDiagnostics = authSession ? diagnostics : null;
+  const activeDeadLetterJobs = authSession ? deadLetterJobs : [];
 
   const isProviderConfigured = (chId: NotificationChannelId): boolean => {
     if (chId === "in_app") return true;
@@ -47,6 +106,7 @@ export default function NotificationsPage() {
     try {
       const res = await apiClient.post<{ processed: number; delivered: number; outboxProcessed: number; notConfiguredSkipped: number }>("/api/workflows/tick", {});
       await refreshFromBackend();
+      await loadDiagnostics();
       showToast(
         "info",
         "Durable worker tick completed",
@@ -363,6 +423,77 @@ export default function NotificationsPage() {
           })}
         </div>
       </section>
+
+      {/* Workflow Queue & Outbox Diagnostics */}
+      <Card className="space-y-3">
+        <SectionHeader
+          title="Workflow Queue &amp; Outbox Diagnostics"
+          subtitle="Live durable queue health from GET /api/workflows/diagnostics (no PII exposed)."
+          action={
+            <Button size="sm" variant="secondary" onClick={() => void loadDiagnostics()}>
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh Diagnostics
+            </Button>
+          }
+        />
+        {activeDiagnostics ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
+              {[
+                { label: "Scheduled", val: activeDiagnostics.scheduled },
+                { label: "Retrying", val: activeDiagnostics.retrying },
+                { label: "Dead Letter", val: activeDiagnostics.dead_letter },
+                { label: "Delivered", val: activeDiagnostics.delivered },
+                { label: "Accepted", val: activeDiagnostics.provider_accepted },
+                { label: "Skipped Unconf", val: activeDiagnostics.not_configured_skipped },
+                { label: "Outbox Queue", val: activeDiagnostics.outboxPending },
+                { label: "Outbox Failed", val: activeDiagnostics.outboxFailed },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-lg border border-[#E2E8F0] bg-[#F5F7FA] p-2.5">
+                  <span className="block text-[11px] text-[#64748B] truncate">{stat.label}</span>
+                  <span className="font-mono text-base font-semibold tabular-nums text-[#18283F]">
+                    {stat.val}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {activeDeadLetterJobs.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-[#EBD29D] bg-[#FFF4DE] p-3 text-xs">
+                <p className="font-semibold text-[#8F5A12]">
+                  Dead-Letter Jobs ({activeDeadLetterJobs.length})
+                </p>
+                {activeDeadLetterJobs.map((job) => (
+                  <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-[#E2E8F0] px-3 py-2">
+                    <div className="min-w-0">
+                      <span className="font-medium text-[#18283F]">{job.title}</span>
+                      <span className="ml-2 font-mono text-[11px] text-[#64748B]">({job.channel})</span>
+                      {job.lastError && <p className="text-[11px] text-[#5F6F84] truncate">{job.lastError}</p>}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={async () => {
+                        try {
+                          await apiClient.post("/api/workflows/runs", { jobId: job.id });
+                          showToast("info", "Job re-queued", `Scheduled manual retry for "${job.title}".`);
+                          await loadDiagnostics();
+                        } catch (err) {
+                          showToast("error", "Retry failed", err instanceof ApiClientError ? err.message : "Could not retry job.");
+                        }
+                      }}
+                    >
+                      <RefreshCw className="h-3 w-3" /> Retry Job
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-[#5F6F84]">
+            Sign in to inspect your account-scoped durable queue, outbox backlog, and dead-letter retry controls.
+          </p>
+        )}
+      </Card>
 
       {/* Delivery Attempt Log */}
       <Card className="space-y-3">

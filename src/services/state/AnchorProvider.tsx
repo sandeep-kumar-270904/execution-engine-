@@ -71,12 +71,26 @@ export interface ProviderReadinessSummary {
   cronProtected: boolean;
 }
 
+export interface GoogleServiceRegistrySummary {
+  id: string;
+  name: string;
+  implementationState: "implemented" | "deferred";
+  apiVersion: string;
+  scopes: string[];
+  readCapabilities: string[];
+  writeCapabilities: string[];
+  syncStrategy: string;
+  sourceDocUrl: string;
+  lastVerifiedDate: string;
+}
+
 export interface GoogleStatusSummary {
   providerConfigured: boolean;
   status: string;
   googleEmail: string | null;
   grantedScopes: string[];
   lastSyncAt: string | null;
+  serviceRegistry?: GoogleServiceRegistrySummary[];
 }
 
 export interface AiUsageTotalsSummary {

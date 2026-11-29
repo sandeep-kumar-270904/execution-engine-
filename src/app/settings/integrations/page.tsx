@@ -114,6 +114,9 @@ export default function IntegrationsSettingsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [gmailQuery, setGmailQuery] = useState("is:unread");
   const [gmailResult, setGmailResult] = useState<string | null>(null);
+  const [driveQuery, setDriveQuery] = useState("project");
+  const [driveResult, setDriveResult] = useState<string | null>(null);
+  const [tasksResult, setTasksResult] = useState<string | null>(null);
 
   const toggleCap = (cap: GoogleCapabilityKey) => {
     setSelectedCaps((prev) => (prev.includes(cap) ? prev.filter((c) => c !== cap) : [...prev, cap]));
@@ -160,6 +163,40 @@ export default function IntegrationsSettingsPage() {
       setActionError(err instanceof ApiClientError ? err.message : "Gmail search failed.");
     }
   };
+
+  const handleTestDriveSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    setDriveResult(null);
+    try {
+      const res = await apiClient.get<{ count: number }>(`/api/integrations/google/drive?q=${encodeURIComponent(driveQuery)}`);
+      setDriveResult(`Found ${res.count} Drive file(s) within authorized scope.`);
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Drive search failed.");
+    }
+  };
+
+  const handleTestTasksList = async () => {
+    setActionError(null);
+    setTasksResult(null);
+    try {
+      const res = await apiClient.get<{ count: number }>("/api/integrations/google/tasks");
+      setTasksResult(`Loaded ${res.count} Google Task(s).`);
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Google Tasks read failed.");
+    }
+  };
+
+  const deferredEcosystemServices =
+    googleStatus?.serviceRegistry?.filter((s) => s.implementationState === "deferred") ?? [
+      { id: "people", name: "Google Contacts / People API", apiVersion: "v1" },
+      { id: "chat", name: "Google Chat", apiVersion: "v1" },
+      { id: "slides", name: "Google Slides", apiVersion: "v1" },
+      { id: "maps", name: "Google Maps Platform", apiVersion: "v2" },
+      { id: "youtube", name: "YouTube Data API", apiVersion: "v3" },
+      { id: "meet", name: "Google Meet", apiVersion: "v2" },
+      { id: "forms", name: "Google Forms", apiVersion: "v1" },
+    ];
 
   const isConnected =
     googleStatus?.status === "connected" || googleStatus?.status === "connected_test_mode";
@@ -304,25 +341,78 @@ export default function IntegrationsSettingsPage() {
         })}
       </div>
 
-      {/* Gmail Search Tool when authorized (or truthful error test) */}
+      {/* Gmail, Drive & Google Tasks Connectors */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card className="space-y-3">
+          <SectionHeader
+            title="Gmail Search &amp; Task Extraction"
+            subtitle="User-initiated search only — never scans inbox in the background."
+          />
+          <form onSubmit={handleTestGmailSearch} className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              aria-label="Gmail search query"
+              value={gmailQuery}
+              onChange={(e) => setGmailQuery(e.target.value)}
+              placeholder="from:advisor OR is:unread"
+              className="flex-1 rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm text-[#18283F]"
+            />
+            <Button type="submit" variant="secondary" size="sm">
+              Search Gmail
+            </Button>
+          </form>
+          {gmailResult && <p className="text-xs text-[#27877D] font-medium">{gmailResult}</p>}
+        </Card>
+
+        <Card className="space-y-3">
+          <SectionHeader
+            title="Google Drive File Search"
+            subtitle="Scoped search without bulk indexing or automatic sharing."
+          />
+          <form onSubmit={handleTestDriveSearch} className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              aria-label="Google Drive search query"
+              value={driveQuery}
+              onChange={(e) => setDriveQuery(e.target.value)}
+              placeholder="File keyword..."
+              className="flex-1 rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm text-[#18283F]"
+            />
+            <Button type="submit" variant="secondary" size="sm">
+              Search Drive
+            </Button>
+          </form>
+          {driveResult && <p className="text-xs text-[#27877D] font-medium">{driveResult}</p>}
+        </Card>
+
+        <Card className="space-y-3 flex flex-col justify-between">
+          <SectionHeader
+            title="Google Tasks Sync Check"
+            subtitle="Inspect tasks from authorized Google Tasks lists."
+          />
+          <div className="space-y-2">
+            <Button type="button" variant="secondary" size="sm" onClick={() => void handleTestTasksList()}>
+              List Google Tasks
+            </Button>
+            {tasksResult && <p className="text-xs text-[#27877D] font-medium">{tasksResult}</p>}
+          </div>
+        </Card>
+      </div>
+
+      {/* Explicit Deferred Services Registry */}
       <Card className="space-y-3">
         <SectionHeader
-          title="Gmail Search &amp; Task Extraction"
-          subtitle="User-initiated search only — never scans inbox automatically in the background."
+          title="Extended Google Ecosystem Registry (Deferred)"
+          subtitle="Tracked explicitly in GOOGLE_SERVICE_REGISTRY so unsupported scopes are never faked as live."
         />
-        <form onSubmit={handleTestGmailSearch} className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            value={gmailQuery}
-            onChange={(e) => setGmailQuery(e.target.value)}
-            placeholder="Gmail search query (e.g. from:advisor OR is:unread)"
-            className="flex-1 rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            Search Gmail
-          </Button>
-        </form>
-        {gmailResult && <p className="text-xs text-[#27877D] font-medium">{gmailResult}</p>}
+        <div className="flex flex-wrap gap-2">
+          {deferredEcosystemServices.map((svc) => (
+            <div key={svc.id} className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F5F7FA] px-3 py-1.5 text-xs">
+              <span className="font-medium text-[#18283F]">{svc.name}</span>
+              <Badge tone="neutral">Deferred</Badge>
+            </div>
+          ))}
+        </div>
       </Card>
 
       {/* Gemini Intelligence & Notification Provider Readiness */}
